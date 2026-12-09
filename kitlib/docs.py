@@ -59,6 +59,7 @@ def readme(spec, n_verify):
          "python tools/verify.py          # 逐条断言 AC（%d 条），任何一条失败即非零退出" % n_verify,
          "python -m pytest tests -q       # 用例逐条比对 CSV 期望值",
          "python tools/mutate.py          # 变异测试：改坏引擎 %d 处，每处都必须让 verify 变红" % len(spec["mutations"]),
+         "python tools/inject.py          # 交付物注入：改坏 docs/ 与 migrations/ 下的产物，每处都必须让 verify 变红",
          "python tools/build_docs.py      # 由实跑结果重生成 README / DATA_PROVENANCE / ACCEPTANCE",
          "python tools/make_zip.py        # 打包 + SHA256SUMS", "```", "",
          "## 目录", "", "| 路径 | 内容 |", "| --- | --- |"]

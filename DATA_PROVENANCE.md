@@ -11,7 +11,7 @@
 | 种子 | 不适用（无随机数生成器） |
 | 重跑命令 | `python tools/gen.py` |
 | 产出规模 | 20 条构造流水 / 13 个未收分期 / 4 条匹配规则 + 无匹配 / 7 类覆盖 / 10 个核销场景 / 38 项 AC 断言 |
-| PII 扫描 | `python tools/pii_scan.py` → `scanned=35 hits=0`（手机号 / 邮箱 / 身份证 / 银行卡 四类正则） |
+| PII 扫描 | `python tools/pii_scan.py` → `scanned=36 hits=0`（手机号 / 邮箱 / 身份证 / 银行卡 四类正则） |
 
 ## 虚构声明
 

@@ -130,15 +130,32 @@ def main():
           "覆盖 %d 条" % len(allids))
 
     rows = _csv("docs/expected_results.csv")
-    # CSV 里 unmatched 的目标分期写作 "(无)"，比对前统一转回空串（否则是格式差异冒充内容差异）
-    mm_csv = [(r["flow_id"], r["expected_rule"], r["expected_target"])
-              for r in rows
-              if (r["expected_rule"],
-                  "" if r["expected_target"] == "(无)" else r["expected_target"])
-              != EXPECT.get(r["flow_id"], (None, None))]
-    check("V09 交付的期望结果表 20 行与手写期望表逐条一致",
-          len(rows) == EXPECT_N_FLOWS and not mm_csv,
-          "行数 %d；不一致 %s" % (len(rows), mm_csv or "无"))
+    # CSV 里 unmatched 的目标分期与候选写作 "(无)"，比对前统一转成空（否则是格式差异冒充内容差异）
+    _none = lambda v: "" if (v or "").strip() in ("", "(无)") else v.strip()
+    csv_ids = [r["flow_id"] for r in rows]
+    dup = sorted({i for i in csv_ids if csv_ids.count(i) > 1})
+    missing = sorted(set(EXPECT) - set(csv_ids))
+    extra = sorted(set(csv_ids) - set(EXPECT))
+    mm_csv = []
+    for r in rows:
+        fid = r["flow_id"]
+        if fid not in EXPECT:
+            continue
+        cands = [x.strip() for x in _none(r["expected_candidates"]).split(",") if x.strip()]
+        got = (r["expected_rule"], _none(r["expected_target"]), r["expected_score"],
+               cands, int(r["expected_combo_len"] or 0))
+        # 组合长度只对 R3 有意义（合并付款＝连续 N 期），其余规则一律 0
+        want_combo = len(EXPECT_CANDS.get(fid, [])) if EXPECT[fid][0] == "R3" else 0
+        want = (EXPECT[fid][0], EXPECT[fid][1], EXPECT_SCORE[EXPECT[fid][0]],
+                EXPECT_CANDS.get(fid, []), want_combo)
+        if got != want:
+            mm_csv.append((fid, got, want))
+    # 五项全比（规则/目标/分数/候选/组合长度）+ 流水号无重复无遗漏：
+    # 只比前三项时「删掉 P13 再复制一条 P14」能带着 20 行假装正确（dict 会把重复键吃掉）。
+    check("V09 交付的期望结果表 20 行与手写期望表逐条一致（规则/目标/分数/候选/组合长度五项齐比，且流水号无重复无遗漏）",
+          len(rows) == EXPECT_N_FLOWS and not dup and not missing and not extra and not mm_csv,
+          "行数 %d；重复 %s；缺 %s；多 %s；不一致 %s"
+          % (len(rows), dup or "无", missing or "无", extra or "无", mm_csv[:2] or "无"))
 
     check("V10 期望结果表每行都记录了命中规则与分数（工单原文要求）",
           all(r["expected_rule"] and r["expected_score"] for r in rows),
@@ -327,20 +344,33 @@ def main():
 
     # 迁移与接口文档是交付物，必须真的存在且含关键约束
     ddl = _read("migrations/0001_init.sql")
+    # 表名与函数名用正则卡住边界：字符串包含判断会被 payment_receipts_old /
+    # trg_receipt_no_overflow_disabled 这类「前缀相同」的改名骗过去。
+    RE_PAYREC = re.compile(r"CREATE\s+TABLE\s+payment_receipts\s*\(", re.I)
+    # 必须分别卡住「函数定义」与「触发器 EXECUTE 引用的同一个函数名」：
+    # 只写 FUNCTION xxx() 的话，把定义改名成 xxx_disabled() 时，
+    # 触发器里那句 EXECUTE FUNCTION xxx() 仍能命中，于是一个跑不起来的迁移会安静通过。
+    RE_TRG_DEF = re.compile(r"CREATE\s+OR\s+REPLACE\s+FUNCTION\s+trg_receipt_no_overflow\s*\(\s*\)", re.I)
+    RE_TRG_OF = re.compile(r"EXECUTE\s+FUNCTION\s+trg_receipt_no_overflow\s*\(\s*\)", re.I)
+    RE_TRG_ON = re.compile(r"CREATE\s+TRIGGER\s+trg_receipt_overflow\b", re.I)
     check("V34 迁移含 payment_receipts 表与「核销合计不得超流水」的数据库兜底触发器",
-          "CREATE TABLE payment_receipts" in ddl
-          and "trg_receipt_no_overflow" in ddl
+          bool(RE_PAYREC.search(ddl)) and bool(RE_TRG_DEF.search(ddl))
+          and bool(RE_TRG_OF.search(ddl)) and bool(RE_TRG_ON.search(ddl))
           and "ERRCODE = 'check_violation'" in ddl,
-          "表 %s / 触发器 %s"
-          % ("payment_receipts" in ddl, "trg_receipt_no_overflow" in ddl))
+          "表名 %s / 函数定义 %s / 触发器引用 %s / 触发器绑定 %s"
+          % (bool(RE_PAYREC.search(ddl)), bool(RE_TRG_DEF.search(ddl)),
+             bool(RE_TRG_OF.search(ddl)), bool(RE_TRG_ON.search(ddl))))
 
     check("V35 迁移三张表均含 UUID 主键、金额 BIGINT（分）、软删除与审计字段（对齐技术约定）",
           all(x in ddl for x in ("payment_flows", "installments", "payment_receipts"))
           and len(re.findall(r"^\s*id\s+UUID PRIMARY KEY", ddl, re.M)) == 3
-          and ddl.count("BIGINT") >= 4
+          and not [c for c, t in re.findall(r"^\s*(\w*_cents)\s+(\w+)", ddl, re.M) if t != "BIGINT"]
+          and len(re.findall(r"^\s*\w*_cents\s+BIGINT", ddl, re.M)) >= 4
           and ddl.count("deleted_at      TIMESTAMPTZ") == 2,
-          "UUID 主键 %d 处 / BIGINT %d 处 / deleted_at %d 处"
-          % (len(re.findall(r"^\s*id\s+UUID PRIMARY KEY", ddl, re.M)), ddl.count("BIGINT"),
+          "UUID 主键 %d 处 / 金额列 BIGINT %d 处 / 非 BIGINT 金额列 %s / deleted_at %d 处"
+          % (len(re.findall(r"^\s*id\s+UUID PRIMARY KEY", ddl, re.M)),
+             len(re.findall(r"^\s*\w*_cents\s+BIGINT", ddl, re.M)),
+             [c for c, t in re.findall(r"^\s*(\w*_cents)\s+(\w+)", ddl, re.M) if t != "BIGINT"] or "无",
              ddl.count("deleted_at      TIMESTAMPTZ")))
 
     api = _read("docs/api_spec.md")

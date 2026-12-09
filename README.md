@@ -9,6 +9,7 @@ python tools/gen.py             # 重新生成 docs/ 下全部交付物
 python tools/verify.py          # 逐条断言 AC（38 条），任何一条失败即非零退出
 python -m pytest tests -q       # 用例逐条比对 CSV 期望值
 python tools/mutate.py          # 变异测试：改坏引擎 7 处，每处都必须让 verify 变红
+python tools/inject.py          # 交付物注入：改坏 docs/ 与 migrations/ 下的产物，每处都必须让 verify 变红
 python tools/build_docs.py      # 由实跑结果重生成 README / DATA_PROVENANCE / ACCEPTANCE
 python tools/make_zip.py        # 打包 + SHA256SUMS
 ```
