@@ -18,6 +18,9 @@ SKIP_SUMS_DIRS = {"report"}          # 只排除出校验和，仍打进 zip
 SKIP_EXT = {".pyc", ".zip", ".log", ".xlsx"}
 TMP_PREFIX = ("_",)
 KEEP_NAMES = {"__init__.py", "__main__.py"}
+# 仓库配置不是交付物：.gitignore 会随开发过程改动，录进校验和必然自相矛盾
+# （买家解压后 sha256sum -c 报 FAILED，看起来像文件被篡改）。
+SKIP_NAMES = {".gitignore", ".gitattributes", ".gitmodules"}
 SUMS_NAME = "SHA256SUMS.txt"
 FIXED_DT = (2026, 1, 1, 0, 0, 0)
 
@@ -36,7 +39,7 @@ def walk(root):
         for fn in sorted(fns):
             if fn in KEEP_NAMES:
                 pass
-            elif fn.startswith(TMP_PREFIX) or fn == SUMS_NAME:
+            elif fn.startswith(TMP_PREFIX) or fn == SUMS_NAME or fn in SKIP_NAMES:
                 continue
             rel = os.path.relpath(os.path.join(dp, fn), root).replace(os.sep, "/")
             ext = os.path.splitext(fn)[1]

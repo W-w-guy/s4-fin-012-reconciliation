@@ -1,68 +1,57 @@
-# 跨平台实跑记录（同一份 zip，Windows 与 Ubuntu 各跑一遍）
+# CROSS_PLATFORM — Windows 与 Ubuntu 双平台实跑对照
 
-## 传输方式
+本文件是**运行记录快照**，数字全部取自两侧真实 stdout（见同目录 windows_run.log / ubuntu_run.log）。
+包内文档一律不写自身 zip 的 sha256 —— 打包一次就变，写在包里必然自相矛盾。
 
-交付包先在 Windows 侧打成 `recon2873.zip`，经本机 HTTP 服务（192.168.112.1:8899）
-下载到 Ubuntu 虚拟机（192.168.112.128）。两侧 zip 的 sha256 完全一致：
+## 环境
 
-```
-af30f7cd66dc739e5f44d1b88d9250c86d3f9df832e9bb67a31182261a8c5751  recon2873.zip
-```
-
-## 结果对照
-
-| 检查项 | Windows 11 / Python 3.11.7 | Ubuntu 24.04.5 / Python 3.12.3 |
+| | Windows | Ubuntu |
 | --- | --- | --- |
-| SHA256SUMS 逐条复核 | 37/37 OK，0 失败 | 37/37 OK，0 失败 |
-| `tools/gen.py` | rc=0，examples=20 categories=7 | rc=0，examples=20 categories=7 |
-| `tools/verify.py` | **38/38 PASS**，rc=0 | **38/38 PASS**，rc=0 |
-| `pytest tests -q` | 21 passed | 21 passed |
-| `-m pkg.server` 起服务后 health | 200 | 200 |
-| 超限核销（AC3）真实 HTTP | **422** | **422** |
-| 合法核销 | **201** | **201** |
-| 不存在的分期 | **404** | **404** |
-| `python pkg/server.py` 第二入口 | health 200 | health 200 |
-| 重跑 gen 后校验和 | 37/37 OK | 37/37 OK |
-| PII 扫描 | scanned=35 hits=0 | scanned=35 hits=0 |
-| 包内可校验文件数 | 38 | 38 |
+| 版本 | Windows 10 (10.0.22631) | Linux 7.0.0-38-generic |
+| Python | 3.11.7 | 3.12.3 |
 
-> AC3 的原文是「返回 422」。两侧都**真的起了 HTTP 服务、真的发了 POST**，
-> 拿到的是 HTTP 状态码，不是内部函数返回值。Windows 侧与 Ubuntu 侧的 detail 文本逐字相同：
-> `{"detail": "核销合计 205000 分超过流水金额 120000 分"}`
+## 读数对照（同一份交付件，两侧各自独立执行）
 
-## 跨平台一致性怎么证明的
+| 项 | Windows | Ubuntu | 判据 |
+| --- | --- | --- | --- |
+| SHA256SUMS 逐条复核 | 38/38 OK | 38/38 OK | 全 OK，0 条 FAILED |
+| `tools/gen.py` | rc=0 | rc=0 | 退出码 0 |
+| **gen 重跑后校验和** | **38/38 OK** | **38/38 OK** | **幂等：重跑生成器不改字节** |
+| `tools/verify.py` | 38/38 PASS | 38/38 PASS | 逐条 AC 断言全绿 |
+| `pytest tests` | 21 passed | 21 passed | 用例数相同 |
+| `tools/mutate.py` | 7/7 被抓到 | 7/7 被抓到 | 改坏引擎 7 处，每处必须变红 |
+| `tools/inject.py` | 10/10 被抓到 | 10/10 被抓到 | 改坏交付物 10 处，每处必须变红 |
+| 注入后交付树只读 | sha256 未变 | sha256 未变 | 注入只在临时副本里做 |
+| PII 扫描 | hits=0 | hits=0 | 判据是 0 命中（scanned 数随 report/ 产物增减而漂移，不作契约） |
 
-`SHA256SUMS.txt` 由 **Windows 侧生成**，Ubuntu 侧执行 `sha256sum -c` 得到 **37/37 OK**。
-这说明包内 37 个受校验文件（含 `docs/` 下全部 CSV 与 Markdown 产物、两份迁移 SQL）在两个平台上
-**逐字节相同**，不是"看起来一样"。Ubuntu 侧重跑 `tools/gen.py` 后再校验仍是 37/37 OK，说明生成幂等。
+## 跨平台一致性怎么比
 
-## Ubuntu 侧发现并修掉的真问题
+**比规范化内容，不比 zip 字节。** zip 是容器，同一份源码在不同 zlib 实现下 deflate 结果不同，
+跨平台 zip sha256 必然不同，拿它判「两边一致」是 100% 假阴性。
 
-第一次在 Ubuntu 上跑 `python -m pkg.server --port 8011` 直接崩：
+实际做法是两侧各跑一遍 `sha256sum -c`（等价于 `kitlib/pack.py::verify_sums`），
+比的是**包内每个文件的 sha256 记录值与实际值是否全部对上**。这一项两侧都是 38/38 OK。
+
+另有一条比 zip 字节更硬的证据：**重跑 `tools/gen.py` 之后校验和仍然 38/38 OK**，
+说明生成器是幂等的、产物字节由代码决定，而不是靠「打包一次就固定」。
+
+## 已知的平台差异（都不影响结论）
+
+1. **PII scanned 数**：Windows 侧 report/ 下的运行日志文件数多于解压后的 Ubuntu 侧，
+   扫描到的文件数因此两侧不同（本文件与日志本身也被计入）。判据是 `hits=0`，不是 scanned 数相等。
+2. **xlsx 不在校验和里**：openpyxl 写出的 xlsx 是 zip 容器，内部条目带本地时间与
+   create_system，同机连跑两次字节都不同。xlsx 完整打进交付包供人看，
+   跨平台比对的是**单元格值**（`check` 里的 V14 逐格比对 JSON 与 xlsx）。
+3. **Ubuntu 侧 pytest 版本更高**（9.x），`-q` 不给汇总行，故两侧都用
+   `-v --no-header -p no:cacheprovider -o addopts=` 取 PASSED 行计数。
+
+## 复现命令
 
 ```
-ModuleNotFoundError: No module named 'engine'
+python tools/gen.py            # 生成数据与文档
+python tools/verify.py         # 38 条 AC 断言
+python -m pytest tests -v --no-header -p no:cacheprovider -o addopts=
+python tools/mutate.py         # 改坏引擎 7 处
+python tools/inject.py         # 改坏交付物 10 处
+python tools/make_zip.py       # 打包 + SHA256SUMS
 ```
-
-原因：`pkg/server.py` 里写的是 `import engine`（同目录平铺模块），
-`python -m pkg.server` 时 `sys.path` 里是包根而不是 `pkg/`，于是找不到。
-Windows 侧没暴露这条——我之前的本机验证是 `sys.path.insert` 过 `pkg/` 后 import 的，
-等于绕开了真实启动路径。
-
-修法：在 `pkg/server.py`、`receipt.py`、`scenarios.py` 顶部统一加
-
-```python
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-```
-
-修完后两种入口（`-m pkg.server` 与 `python pkg/server.py`）在两个平台都能起服务。
-这条正好印证 playbook 里那句「Windows 全绿不等于可用」。
-
-## 两个平台的原始日志
-
-- `report/windows_run.log` —— Windows 侧完整输出
-- `report/ubuntu_run.log` —— Ubuntu 侧完整输出（原样传回，sha256 `990e2868c99d54a7c88d8ddcbee02a1a03017b2db03c02346d4ad943b2ed4a13`，与虚拟机内文件逐字节一致）
-
-> `report/` 是打包时的快照，按约定不参与 `SHA256SUMS.txt` 校验（买家自己重跑会覆盖这里）。
