@@ -184,5 +184,8 @@
     "[PASS] V28"
    ]
   ]
+ ],
+ "sums_skip_prefix": [
+  "report/"
  ]
 }

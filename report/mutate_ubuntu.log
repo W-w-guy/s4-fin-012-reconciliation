@@ -1,0 +1,9 @@
+[OK] 原件必须全绿 rc=0
+[ OK ] M1 R1 的金额相等条件去掉（金额不再参与判定） -> 被抓到 ['SUMMARY 33/38 PASS']
+[ OK ] M2 归一化不再去括号 -> 被抓到 ['SUMMARY 33/38 PASS']
+[ OK ] M3 核销合计超限上限放宽（>= 而非 >） -> 被抓到 ['SUMMARY 30/38 PASS']
+[ OK ] M4 部分付款状态判错（把 partially_received 判成 received） -> 被抓到 ['SUMMARY 35/38 PASS']
+[ OK ] M5 R3 只允许长度恰好 2 的组合 -> 被抓到 ['SUMMARY 33/38 PASS']
+[ OK ] M6 分数表把 R2 与 R3 对调 -> 被抓到 ['SUMMARY 36/38 PASS']
+[ OK ] M7 R3 组合取最后一组而不是最靠前一组 -> 被抓到 ['SUMMARY 34/38 PASS']
+MUTATION PASS（7/7 被抓到）
